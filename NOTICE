@@ -1,0 +1,8 @@
+Spring Boot Payment Management Demo
+Copyright 2026 Debajyoti Nath
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+Third-party components and their licenses are listed in THIRD-PARTY-NOTICES.txt.
+
+This is a learning proof of concept. It never stores or processes real card numbers: payment methods
+are referenced by opaque tokens and only the brand and last four digits are kept.

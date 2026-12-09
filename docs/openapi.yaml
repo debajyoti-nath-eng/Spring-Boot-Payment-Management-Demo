@@ -1,0 +1,2801 @@
+openapi: 3.1.0
+info:
+  contact:
+    name: Debajyoti Nath
+    url: https://github.com/debajyoti-nath-eng
+  description: |-
+    Proof-of-concept Payment Management API: customers, tokenised payment methods, merchants, payments with a status lifecycle (INITIATED -> AUTHORIZED -> CAPTURED -> SETTLED, or FAILED / CANCELLED), refunds, an append-only ledger and reports.
+
+    Shows every kind of Spring REST endpoint (GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS), Idempotency-Key, X-Correlation-Id, ETag / If-Match optimistic locking, paging, sorting, filtering and RFC 9457 problem details.
+
+    No real card data is ever accepted, stored or logged: payment methods are referenced by vault tokens (tok_...) and only the brand and last four digits are kept.
+  license:
+    name: Apache-2.0
+    url: https://www.apache.org/licenses/LICENSE-2.0
+  title: Payment Management System API
+  version: v1
+servers:
+- description: Local (default port 8090)
+  url: http://localhost:8090
+tags:
+- description: "Customer CRUD, search and bulk status changes"
+  name: Customers
+- description: "Tokenised cards, bank accounts and wallets of a customer"
+  name: Payment Methods
+- description: Merchant CRUD with validation groups and projections
+  name: Merchants
+- description: "Payment lifecycle: create, authorize, capture, cancel, settle"
+  name: Payments
+- description: Full and partial refunds of captured payments
+  name: Refunds
+- description: Append-only ledger transactions (read only)
+  name: Ledger
+- description: "Aggregates, subqueries, projections and native queries"
+  name: Reports
+paths:
+  /api/v1/customers:
+    get:
+      description: "JPQL @Query with optional filters and a countQuery. Sort by id,\
+        \ fullName, email, countryCode, status or createdAt."
+      operationId: search_1
+      parameters:
+      - example: ACTIVE
+        in: query
+        name: status
+        required: false
+        schema:
+          type: string
+          enum:
+          - ACTIVE
+          - SUSPENDED
+          - CLOSED
+      - example: IN
+        in: query
+        name: country
+        required: false
+        schema:
+          type: string
+      - description: Text contained in the name or e-mail
+        example: sharma
+        in: query
+        name: q
+        required: false
+        schema:
+          type: string
+      - description: Zero-based page index (0..N)
+        in: query
+        name: page
+        required: false
+        schema:
+          type: integer
+          default: 0
+          minimum: 0
+      - description: The size of the page to be returned
+        in: query
+        name: size
+        required: false
+        schema:
+          type: integer
+          default: 20
+          minimum: 1
+      - description: "Sorting criteria in the format: property,(asc|desc). Default\
+          \ sort order is ascending. Multiple sort criteria are supported."
+        in: query
+        name: sort
+        required: false
+        schema:
+          type: array
+          default:
+          - "id,ASC"
+          items:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PageResponseCustomerResponse"
+          description: One page of customers
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PageResponseCustomerResponse"
+          description: Invalid filter or sort property
+      summary: Search customers
+      tags:
+      - Customers
+    head:
+      operationId: existsByEmail
+      parameters:
+      - example: aarav.sharma@example.com
+        in: query
+        name: email
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: A customer uses this e-mail
+        "404":
+          description: No customer uses this e-mail
+      summary: Check whether an e-mail is registered (HEAD)
+      tags:
+      - Customers
+    post:
+      operationId: create_2
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CustomerRequest"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomerResponse"
+          description: Created; Location points to the new customer
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomerResponse"
+          description: Validation failed
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomerResponse"
+          description: E-mail already registered
+      summary: Create a customer
+      tags:
+      - Customers
+  /api/v1/customers/status:
+    patch:
+      description: One @Modifying JPQL UPDATE for all ids.
+      operationId: bulkStatus
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BulkStatusRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BulkOperationResult"
+          description: Number of customers changed
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BulkOperationResult"
+          description: Validation failed
+      summary: Bulk status change
+      tags:
+      - Customers
+  /api/v1/customers/without-payments:
+    get:
+      description: JPQL NOT EXISTS subquery.
+      operationId: withoutPayments
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/CustomerResponse"
+          description: OK
+      summary: Customers without payments
+      tags:
+      - Customers
+  /api/v1/customers/{customerId}/payment-methods:
+    delete:
+      description: JPQL bulk DELETE with a NOT EXISTS subquery. Call with ?expired=true.
+      operationId: deleteExpired
+      parameters:
+      - example: 3
+        in: path
+        name: customerId
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - description: Must be true
+        example: true
+        in: query
+        name: expired
+        required: true
+        schema:
+          type: boolean
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BulkOperationResult"
+          description: Number deleted
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BulkOperationResult"
+          description: No such customer
+      summary: Delete expired unused cards
+      tags:
+      - Payment Methods
+    get:
+      operationId: list_2
+      parameters:
+      - example: 1
+        in: path
+        name: customerId
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PaymentMethodResponse"
+          description: Masked payment methods
+        "404":
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PaymentMethodResponse"
+          description: No such customer
+      summary: List a customer's payment methods
+      tags:
+      - Payment Methods
+    post:
+      description: "Send a vault token (tok_...), never a card number. The customer's\
+        \ ETag changes too (OPTIMISTIC_FORCE_INCREMENT)."
+      operationId: add
+      parameters:
+      - example: 1
+        in: path
+        name: customerId
+        required: true
+        schema:
+          type: integer
+          format: int64
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PaymentMethodRequest"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentMethodResponse"
+          description: Created
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentMethodResponse"
+          description: "Validation failed (e.g. expired card, missing brand)"
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentMethodResponse"
+          description: No such customer
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentMethodResponse"
+          description: Token already registered
+      summary: Add a tokenised payment method
+      tags:
+      - Payment Methods
+  /api/v1/customers/{customerId}/payment-methods/{id}:
+    delete:
+      operationId: delete_3
+      parameters:
+      - example: 1
+        in: path
+        name: customerId
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - example: 2
+        in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "204":
+          description: Deleted
+        "404":
+          description: No such payment method
+        "409":
+          description: Used by payments; disable it instead
+      summary: Delete an unused payment method
+      tags:
+      - Payment Methods
+    get:
+      operationId: get_3
+      parameters:
+      - example: 1
+        in: path
+        name: customerId
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - example: 1
+        in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentMethodResponse"
+          description: Found
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentMethodResponse"
+          description: No such payment method for this customer
+      summary: Get one payment method
+      tags:
+      - Payment Methods
+    patch:
+      operationId: patch_2
+      parameters:
+      - example: 1
+        in: path
+        name: customerId
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - example: 2
+        in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          format: int64
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PaymentMethodPatchRequest"
+          application/merge-patch+json:
+            schema:
+              $ref: "#/components/schemas/PaymentMethodPatchRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentMethodResponse"
+          description: Updated
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentMethodResponse"
+          description: No such payment method
+      summary: Enable or disable a payment method (PATCH)
+      tags:
+      - Payment Methods
+  /api/v1/customers/{customerId}/payment-methods/{id}/default:
+    put:
+      description: Bulk JPQL UPDATE clears the flag on the others.
+      operationId: makeDefault
+      parameters:
+      - example: 1
+        in: path
+        name: customerId
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - example: 2
+        in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentMethodResponse"
+          description: Updated
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentMethodResponse"
+          description: No such payment method
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentMethodResponse"
+          description: Payment method is disabled
+      summary: Make a payment method the default
+      tags:
+      - Payment Methods
+  /api/v1/customers/{id}:
+    delete:
+      description: Only customers without payments; payment methods are deleted by
+        cascade.
+      operationId: delete_1
+      parameters:
+      - example: 4
+        in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - in: header
+        name: If-Match
+        required: false
+        schema:
+          type: string
+      responses:
+        "204":
+          description: Deleted
+        "404":
+          description: No such customer
+        "409":
+          description: Customer has payments
+      summary: Delete a customer
+      tags:
+      - Customers
+    get:
+      description: expand=paymentMethods loads them with a JPQL fetch join. Send If-None-Match
+        to get 304 when unchanged.
+      operationId: get_1
+      parameters:
+      - example: 1
+        in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - example: paymentMethods
+        in: query
+        name: expand
+        required: false
+        schema:
+          type: string
+      - in: header
+        name: If-None-Match
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomerResponse"
+          description: Found
+        "304":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomerResponse"
+          description: Not modified
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomerResponse"
+          description: No such customer
+      summary: Get a customer
+      tags:
+      - Customers
+    patch:
+      description: Only the fields present are changed.
+      operationId: patch
+      parameters:
+      - example: 1
+        in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - in: header
+        name: If-Match
+        required: false
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CustomerPatchRequest"
+          application/merge-patch+json:
+            schema:
+              $ref: "#/components/schemas/CustomerPatchRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomerResponse"
+          description: Updated
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomerResponse"
+          description: No such customer
+        "412":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomerResponse"
+          description: If-Match does not match the current ETag
+      summary: Partially update a customer (PATCH)
+      tags:
+      - Customers
+    put:
+      description: Optional If-Match for optimistic locking (412 when stale).
+      operationId: replace_1
+      parameters:
+      - example: 1
+        in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - example: "0"
+        in: header
+        name: If-Match
+        required: false
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CustomerRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomerResponse"
+          description: Updated
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomerResponse"
+          description: No such customer
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomerResponse"
+          description: E-mail already registered
+        "412":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomerResponse"
+          description: If-Match does not match the current ETag
+      summary: Replace a customer (PUT)
+      tags:
+      - Customers
+  /api/v1/customers/{id}/payments:
+    get:
+      description: Dynamic Sort parameter passed to a JPQL @Query.
+      operationId: payments
+      parameters:
+      - example: 1
+        in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - description: "Sorting criteria in the format: property,(asc|desc). Default\
+          \ sort order is ascending. Multiple sort criteria are supported."
+        in: query
+        name: sort
+        required: false
+        schema:
+          type: array
+          default:
+          - "createdAt,DESC"
+          items:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PaymentResponse"
+          description: Payments
+        "404":
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PaymentResponse"
+          description: No such customer
+      summary: Payments of a customer
+      tags:
+      - Customers
+  /api/v1/merchants:
+    get:
+      description: "Interface-based projection: only five columns are selected."
+      operationId: list_1
+      parameters:
+      - example: ACTIVE
+        in: query
+        name: status
+        required: false
+        schema:
+          type: string
+          enum:
+          - ACTIVE
+          - SUSPENDED
+      - description: Zero-based page index (0..N)
+        in: query
+        name: page
+        required: false
+        schema:
+          type: integer
+          default: 0
+          minimum: 0
+      - description: The size of the page to be returned
+        in: query
+        name: size
+        required: false
+        schema:
+          type: integer
+          default: 10
+          minimum: 1
+      - description: "Sorting criteria in the format: property,(asc|desc). Default\
+          \ sort order is ascending. Multiple sort criteria are supported."
+        in: query
+        name: sort
+        required: false
+        schema:
+          type: array
+          default:
+          - "name,ASC"
+          items:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PageResponseMerchantSummaryView"
+          description: One page
+      summary: List merchant summaries
+      tags:
+      - Merchants
+    post:
+      description: "Validation group Create: merchantCode required, status must be\
+        \ omitted."
+      operationId: create_1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MerchantRequest"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MerchantResponse"
+          description: Created
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MerchantResponse"
+          description: Validation failed
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MerchantResponse"
+          description: Merchant code already exists
+      summary: Create a merchant
+      tags:
+      - Merchants
+  /api/v1/merchants/active:
+    get:
+      description: Runs the JPA @NamedQuery Merchant.findActiveByCountry.
+      operationId: active
+      parameters:
+      - example: IN
+        in: query
+        name: country
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/MerchantResponse"
+          description: OK
+      summary: Active merchants in a country
+      tags:
+      - Merchants
+  /api/v1/merchants/code/{merchantCode}:
+    get:
+      description: Derived query findByMerchantCode.
+      operationId: getByCode
+      parameters:
+      - example: MER-BOOKS01
+        in: path
+        name: merchantCode
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MerchantResponse"
+          description: Found
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MerchantResponse"
+          description: No such merchant
+      summary: Get a merchant by code
+      tags:
+      - Merchants
+  /api/v1/merchants/{id}:
+    delete:
+      operationId: delete
+      parameters:
+      - example: 3
+        in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - in: header
+        name: If-Match
+        required: false
+        schema:
+          type: string
+      responses:
+        "204":
+          description: Deleted
+        "404":
+          description: No such merchant
+        "409":
+          description: Merchant has payments
+      summary: Delete a merchant without payments
+      tags:
+      - Merchants
+    get:
+      operationId: get
+      parameters:
+      - example: 1
+        in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MerchantResponse"
+          description: Found
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MerchantResponse"
+          description: No such merchant
+      summary: Get a merchant
+      tags:
+      - Merchants
+    put:
+      description: "Validation group Update: merchantCode must be omitted, status\
+        \ required."
+      operationId: replace
+      parameters:
+      - example: 1
+        in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - in: header
+        name: If-Match
+        required: false
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MerchantRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MerchantResponse"
+          description: Updated
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MerchantResponse"
+          description: Validation failed
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MerchantResponse"
+          description: No such merchant
+        "412":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MerchantResponse"
+          description: If-Match does not match
+      summary: Replace a merchant (PUT)
+      tags:
+      - Merchants
+  /api/v1/merchants/{id}/daily-volume:
+    get:
+      description: Native SQL query mapped to an interface projection.
+      operationId: dailyVolume
+      parameters:
+      - example: 1
+        in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/DailyVolumeView"
+          description: Rows per day and currency
+        "404":
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/DailyVolumeView"
+          description: No such merchant
+      summary: Daily volume of a merchant
+      tags:
+      - Merchants
+  /api/v1/payments:
+    delete:
+      description: Bulk @Modifying DELETE with NOT EXISTS subqueries.
+      operationId: purge
+      parameters:
+      - example: 30
+        in: query
+        name: olderThanDays
+        required: true
+        schema:
+          type: integer
+          format: int32
+          maximum: 3650
+          minimum: 1
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BulkOperationResult"
+          description: Number deleted
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BulkOperationResult"
+          description: olderThanDays out of range
+      summary: Purge old FAILED/CANCELLED payments
+      tags:
+      - Payments
+    get:
+      description: "JPQL with fetch joins, eight optional filters and a separate countQuery.\
+        \ Sort by id, amount, currency, status, createdAt or updatedAt."
+      operationId: search
+      parameters:
+      - example: CAPTURED
+        in: query
+        name: status
+        required: false
+        schema:
+          type: string
+          enum:
+          - INITIATED
+          - AUTHORIZED
+          - CAPTURED
+          - SETTLED
+          - FAILED
+          - CANCELLED
+      - example: 1
+        in: query
+        name: customerId
+        required: false
+        schema:
+          type: integer
+          format: int64
+      - example: 1
+        in: query
+        name: merchantId
+        required: false
+        schema:
+          type: integer
+          format: int64
+      - example: INR
+        in: query
+        name: currency
+        required: false
+        schema:
+          type: string
+      - example: 100.0
+        in: query
+        name: minAmount
+        required: false
+        schema:
+          type: number
+      - example: 5000.0
+        in: query
+        name: maxAmount
+        required: false
+        schema:
+          type: number
+      - example: 2026-11-01T00:00:00Z
+        in: query
+        name: from
+        required: false
+        schema:
+          type: string
+          format: date-time
+      - example: 2026-12-01T00:00:00Z
+        in: query
+        name: to
+        required: false
+        schema:
+          type: string
+          format: date-time
+      - description: Zero-based page index (0..N)
+        in: query
+        name: page
+        required: false
+        schema:
+          type: integer
+          default: 0
+          minimum: 0
+      - description: The size of the page to be returned
+        in: query
+        name: size
+        required: false
+        schema:
+          type: integer
+          default: 10
+          minimum: 1
+      - description: "Sorting criteria in the format: property,(asc|desc). Default\
+          \ sort order is ascending. Multiple sort criteria are supported."
+        in: query
+        name: sort
+        required: false
+        schema:
+          type: array
+          default:
+          - "createdAt,DESC"
+          items:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PageResponsePaymentResponse"
+          description: One page
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PageResponsePaymentResponse"
+          description: "Invalid filter, range or sort"
+      summary: Search payments
+      tags:
+      - Payments
+    post:
+      description: "Requires an Idempotency-Key header. Repeating the same request\
+        \ with the same key returns the original payment (200, Idempotent-Replayed:\
+        \ true); a different body with the same key returns 422."
+      operationId: create
+      parameters:
+      - description: "8-64 letters, digits, '-' or '_'; unique per payment"
+        example: order-2026-12-0001
+        in: header
+        name: Idempotency-Key
+        required: true
+        schema:
+          type: string
+          pattern: "^[A-Za-z0-9_-]{8,64}$"
+      - description: Optional; echoed in the response and in error bodies
+        example: checkout-7f3a
+        in: header
+        name: X-Correlation-Id
+        required: false
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PaymentRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentResponse"
+          description: Replay of an earlier request with the same Idempotency-Key
+          headers:
+            Idempotent-Replayed:
+              description: "true"
+              style: simple
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentResponse"
+          description: Created (status INITIATED)
+          headers:
+            Location:
+              description: URL of the new payment
+              style: simple
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentResponse"
+          description: Validation failed or Idempotency-Key missing/invalid
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentResponse"
+          description: "Unknown or unusable customer, merchant or payment method;\
+            \ or key reused"
+      summary: Create a payment (idempotent)
+      tags:
+      - Payments
+  /api/v1/payments/count:
+    get:
+      description: Runs the JPA @NamedQuery Payment.countByStatus.
+      operationId: count
+      parameters:
+      - example: CAPTURED
+        in: query
+        name: status
+        required: true
+        schema:
+          type: string
+          enum:
+          - INITIATED
+          - AUTHORIZED
+          - CAPTURED
+          - SETTLED
+          - FAILED
+          - CANCELLED
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: integer
+                format: int64
+          description: OK
+      summary: Count payments in a status
+      tags:
+      - Payments
+  /api/v1/payments/expirations:
+    post:
+      description: Bulk @Modifying UPDATE to FAILED.
+      operationId: expire
+      parameters:
+      - example: 720
+        in: query
+        name: olderThanHours
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 24
+          maximum: 8760
+          minimum: 1
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BulkOperationResult"
+          description: Number expired
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BulkOperationResult"
+          description: olderThanHours out of range
+      summary: Expire stale INITIATED payments
+      tags:
+      - Payments
+  /api/v1/payments/reference/{paymentRef}:
+    get:
+      description: Runs the JPA @NamedQuery Payment.findByPaymentRef.
+      operationId: getByRef
+      parameters:
+      - example: PAY-SEED-0001
+        in: path
+        name: paymentRef
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentResponse"
+          description: Found
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentResponse"
+          description: No such payment
+      summary: Get a payment by reference
+      tags:
+      - Payments
+  /api/v1/payments/settlements:
+    post:
+      description: Settles every payment captured more than payment.settlement.delay-hours
+        ago with one @Modifying UPDATE.
+      operationId: settleBatch
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BulkOperationResult"
+          description: Number settled
+      summary: Run the settlement batch
+      tags:
+      - Payments
+  /api/v1/payments/{id}:
+    delete:
+      operationId: delete_2
+      parameters:
+      - example: 5
+        in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "204":
+          description: Deleted
+        "404":
+          description: No such payment
+        "409":
+          description: Not INITIATED (cancel it instead)
+      summary: Delete an INITIATED payment
+      tags:
+      - Payments
+    get:
+      description: "Three fetch joins load customer, merchant and payment method in\
+        \ one SELECT."
+      operationId: get_2
+      parameters:
+      - example: 2
+        in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - in: header
+        name: If-None-Match
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentResponse"
+          description: Found
+        "304":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentResponse"
+          description: Not modified
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentResponse"
+          description: No such payment
+      summary: Get a payment
+      tags:
+      - Payments
+    head:
+      operationId: head
+      parameters:
+      - example: 2
+        in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          description: Exists
+          headers:
+            X-Allowed-Actions:
+              description: Allowed actions
+              style: simple
+            X-Payment-Status:
+              description: Current status
+              style: simple
+        "404":
+          description: No such payment
+      summary: Payment status in headers (HEAD)
+      tags:
+      - Payments
+    options:
+      description: Allow lists the HTTP methods; X-Allowed-Actions lists the actions
+        valid in the current status.
+      operationId: options
+      parameters:
+      - example: 4
+        in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          description: Allowed methods and actions
+          headers:
+            Allow:
+              description: HTTP methods
+              style: simple
+            X-Allowed-Actions:
+              description: "e.g. capture,cancel"
+              style: simple
+        "404":
+          description: No such payment
+      summary: Allowed methods and actions (OPTIONS)
+      tags:
+      - Payments
+    patch:
+      operationId: patch_1
+      parameters:
+      - example: 2
+        in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - description: "ETag from GET, e.g. \"0\""
+        example: "0"
+        in: header
+        name: If-Match
+        required: false
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PaymentPatchRequest"
+          application/merge-patch+json:
+            schema:
+              $ref: "#/components/schemas/PaymentPatchRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentResponse"
+          description: Updated
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentResponse"
+          description: No such payment
+        "412":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentResponse"
+          description: If-Match does not match the current ETag
+        "428":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentResponse"
+          description: If-Match header missing
+      summary: "Update the description (PATCH, If-Match required)"
+      tags:
+      - Payments
+  /api/v1/payments/{id}/authorize:
+    post:
+      description: Calls the simulated card network. A decline is stored as FAILED
+        (REQUIRES_NEW transaction) and returns 402.
+      operationId: authorize
+      parameters:
+      - example: 5
+        in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentResponse"
+          description: Authorized
+        "402":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentResponse"
+          description: Declined; the payment is now FAILED
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentResponse"
+          description: No such payment
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentResponse"
+          description: Not INITIATED
+      summary: Authorize (INITIATED -> AUTHORIZED)
+      tags:
+      - Payments
+  /api/v1/payments/{id}/cancel:
+    post:
+      description: Voids an authorization (VOID ledger entry).
+      operationId: cancel
+      parameters:
+      - example: 10
+        in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          format: int64
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CancelRequest"
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentResponse"
+          description: Cancelled
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentResponse"
+          description: No such payment
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentResponse"
+          description: Already captured or final
+      summary: Cancel (INITIATED/AUTHORIZED -> CANCELLED)
+      tags:
+      - Payments
+  /api/v1/payments/{id}/capture:
+    post:
+      description: Omit the body for a full capture. Runs under a pessimistic row
+        lock (SELECT ... FOR UPDATE).
+      operationId: capture
+      parameters:
+      - example: 4
+        in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          format: int64
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CaptureRequest"
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentResponse"
+          description: Captured
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentResponse"
+          description: No such payment
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentResponse"
+          description: "Not AUTHORIZED, amount too high, or row locked"
+      summary: Capture (AUTHORIZED -> CAPTURED)
+      tags:
+      - Payments
+  /api/v1/payments/{id}/settle:
+    post:
+      operationId: settle
+      parameters:
+      - example: 2
+        in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentResponse"
+          description: Settled
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentResponse"
+          description: No such payment
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentResponse"
+          description: Not CAPTURED
+      summary: Settle one payment (CAPTURED -> SETTLED)
+      tags:
+      - Payments
+  /api/v1/payments/{id}/transactions:
+    get:
+      operationId: transactions
+      parameters:
+      - example: 1
+        in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/LedgerTransactionResponse"
+          description: OK
+      summary: Ledger transactions of a payment
+      tags:
+      - Payments
+  /api/v1/payments/{paymentId}/refunds:
+    get:
+      operationId: list
+      parameters:
+      - example: 1
+        in: path
+        name: paymentId
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/RefundResponse"
+          description: Refunds
+        "404":
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/RefundResponse"
+          description: No such payment
+      summary: List the refunds of a payment
+      tags:
+      - Refunds
+    post:
+      description: Omit amount to refund everything still refundable. REPEATABLE_READ
+        transaction plus a pessimistic lock.
+      operationId: refund
+      parameters:
+      - example: 2
+        in: path
+        name: paymentId
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - description: "8-64 letters, digits, '-' or '_'"
+        example: refund-2026-12-0001
+        in: header
+        name: Idempotency-Key
+        required: true
+        schema:
+          type: string
+          pattern: "^[A-Za-z0-9_-]{8,64}$"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RefundRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RefundResponse"
+          description: Replay of an earlier request with the same Idempotency-Key
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RefundResponse"
+          description: Refund created
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RefundResponse"
+          description: Validation failed or Idempotency-Key missing/invalid
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RefundResponse"
+          description: No such payment
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RefundResponse"
+          description: Payment not refundable or amount too high
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RefundResponse"
+          description: Idempotency-Key reused for a different refund
+      summary: Refund a payment (idempotent)
+      tags:
+      - Refunds
+  /api/v1/payments/{paymentId}/refunds/{refundId}:
+    get:
+      operationId: get_5
+      parameters:
+      - example: 1
+        in: path
+        name: paymentId
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - example: 1
+        in: path
+        name: refundId
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RefundResponse"
+          description: Found
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RefundResponse"
+          description: No such refund for this payment
+      summary: Get one refund
+      tags:
+      - Refunds
+  /api/v1/reports/merchant-balances:
+    get:
+      description: SUM(CASE WHEN ...) conditional aggregation into an interface projection.
+      operationId: merchantBalances
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/LedgerBalanceView"
+          description: OK
+      summary: Merchant ledger balances
+      tags:
+      - Reports
+  /api/v1/reports/merchant-revenue:
+    get:
+      description: "JOIN, GROUP BY, HAVING count(p) >= :minPayments, select new DTO."
+      operationId: merchantRevenue
+      parameters:
+      - example: 2026-10-01T00:00:00Z
+        in: query
+        name: from
+        required: true
+        schema:
+          type: string
+          format: date-time
+      - example: 2027-01-01T00:00:00Z
+        in: query
+        name: to
+        required: true
+        schema:
+          type: string
+          format: date-time
+      - example: 1
+        in: query
+        name: minPayments
+        required: false
+        schema:
+          type: integer
+          format: int64
+          default: 1
+          minimum: 1
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/MerchantRevenueReport"
+          description: Report rows
+        "400":
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/MerchantRevenueReport"
+          description: Invalid range
+      summary: Merchant revenue
+      tags:
+      - Reports
+  /api/v1/reports/payment-status:
+    get:
+      description: "GROUP BY status, currency with select new DTO."
+      operationId: paymentStatus
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PaymentStatusSummary"
+          description: OK
+      summary: Payments by status
+      tags:
+      - Reports
+  /api/v1/reports/payments-above-merchant-average:
+    get:
+      description: Correlated scalar subquery with AVG.
+      operationId: aboveMerchantAverage
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PaymentResponse"
+          description: OK
+      summary: Payments above their merchant's average
+      tags:
+      - Reports
+  /api/v1/reports/refunds-by-merchant:
+    get:
+      description: Join across Refund -> Payment -> Merchant with GROUP BY / HAVING.
+      operationId: refundsByMerchant
+      parameters:
+      - example: 1
+        in: query
+        name: minRefunds
+        required: false
+        schema:
+          type: integer
+          format: int64
+          default: 1
+          minimum: 1
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/RefundSummaryReport"
+          description: OK
+      summary: Refunds by merchant
+      tags:
+      - Reports
+  /api/v1/reports/top-spenders:
+    get:
+      description: GROUP BY with HAVING sum(...) >= :minTotal and ORDER BY an aggregate.
+      operationId: topSpenders
+      parameters:
+      - example: 100
+        in: query
+        name: minTotal
+        required: false
+        schema:
+          type: number
+          default: 0
+          minimum: 0.0
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/CustomerSpendReport"
+          description: OK
+      summary: Top spenders
+      tags:
+      - Reports
+  /api/v1/transactions:
+    get:
+      description: JPQL @Query with paging; Spring derives the count query.
+      operationId: search_2
+      parameters:
+      - example: CAPTURE
+        in: query
+        name: type
+        required: false
+        schema:
+          type: string
+          enum:
+          - AUTHORIZATION
+          - CAPTURE
+          - VOID
+          - REFUND
+          - SETTLEMENT
+      - example: INR
+        in: query
+        name: currency
+        required: false
+        schema:
+          type: string
+      - description: Zero-based page index (0..N)
+        in: query
+        name: page
+        required: false
+        schema:
+          type: integer
+          default: 0
+          minimum: 0
+      - description: The size of the page to be returned
+        in: query
+        name: size
+        required: false
+        schema:
+          type: integer
+          default: 10
+          minimum: 1
+      - description: "Sorting criteria in the format: property,(asc|desc). Default\
+          \ sort order is ascending. Multiple sort criteria are supported."
+        in: query
+        name: sort
+        required: false
+        schema:
+          type: array
+          default:
+          - "id,DESC"
+          items:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PageResponseLedgerTransactionResponse"
+          description: One page
+      summary: Search ledger transactions
+      tags:
+      - Ledger
+  /api/v1/transactions/latest:
+    get:
+      description: Native SQL with a bound LIMIT parameter.
+      operationId: latest
+      parameters:
+      - example: 5
+        in: query
+        name: limit
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 10
+          maximum: 100
+          minimum: 1
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/LedgerTransactionResponse"
+          description: Newest first
+        "400":
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/LedgerTransactionResponse"
+          description: limit out of range
+      summary: Latest ledger transactions
+      tags:
+      - Ledger
+  /api/v1/transactions/{id}:
+    get:
+      operationId: get_4
+      parameters:
+      - example: 1
+        in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LedgerTransactionResponse"
+          description: Found
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LedgerTransactionResponse"
+          description: No such entry
+      summary: Get one ledger transaction
+      tags:
+      - Ledger
+components:
+  schemas:
+    BulkOperationResult:
+      type: object
+      description: Result of a bulk operation
+      properties:
+        affected:
+          type: integer
+          format: int32
+          example: 2
+        operation:
+          type: string
+          example: customer-status-update
+    BulkStatusRequest:
+      type: object
+      description: Bulk status change
+      properties:
+        ids:
+          type: array
+          example:
+          - 3
+          items:
+            type: integer
+            format: int64
+          maxItems: 100
+          minItems: 0
+        status:
+          type: string
+          enum:
+          - ACTIVE
+          - SUSPENDED
+          - CLOSED
+          example: ACTIVE
+      required:
+      - ids
+      - status
+    CancelRequest:
+      type: object
+      description: Cancellation request
+      properties:
+        reason:
+          type: string
+          example: Customer changed their mind
+          maxLength: 255
+          minLength: 0
+    CaptureRequest:
+      type: object
+      description: Capture request; omit amount for a full capture
+      properties:
+        amount:
+          type: number
+          example: 1000.0
+          minimum: 0.01
+    CustomerPatchRequest:
+      type: object
+      description: Partial customer update; omitted fields are unchanged
+      properties:
+        countryCode:
+          type: string
+          example: IN
+          pattern: "^[A-Z]{2}$"
+        email:
+          type: string
+          format: email
+          example: aarav.k@example.com
+          maxLength: 254
+          minLength: 3
+        fullName:
+          type: string
+          example: Aarav K. Sharma
+          maxLength: 120
+          minLength: 1
+        phone:
+          type: string
+          example: "+919800000010"
+          pattern: "^\\+[1-9]\\d{6,14}$"
+    CustomerRequest:
+      type: object
+      description: Customer to create or replace
+      properties:
+        countryCode:
+          type: string
+          example: IN
+          minLength: 1
+          pattern: "^[A-Z]{2}$"
+        email:
+          type: string
+          format: email
+          example: aarav.new@example.com
+          maxLength: 254
+          minLength: 0
+        fullName:
+          type: string
+          example: Aarav Sharma
+          maxLength: 120
+          minLength: 0
+        phone:
+          type: string
+          description: E.164 phone number
+          example: "+919800000009"
+          pattern: "^\\+[1-9]\\d{6,14}$"
+      required:
+      - countryCode
+      - email
+      - fullName
+    CustomerResponse:
+      type: object
+      description: Customer
+      properties:
+        countryCode:
+          type: string
+          example: IN
+        createdAt:
+          type: string
+          format: date-time
+        createdBy:
+          type: string
+          example: system
+        email:
+          type: string
+          example: aarav.sharma@example.com
+        fullName:
+          type: string
+          example: Aarav Sharma
+        id:
+          type: integer
+          format: int64
+          example: 1
+        lastModifiedBy:
+          type: string
+          example: system
+        paymentMethods:
+          type: array
+          items:
+            $ref: "#/components/schemas/PaymentMethodResponse"
+        phone:
+          type: string
+          example: "+919800000001"
+        status:
+          type: string
+          enum:
+          - ACTIVE
+          - SUSPENDED
+          - CLOSED
+          example: ACTIVE
+        updatedAt:
+          type: string
+          format: date-time
+        version:
+          type: integer
+          format: int64
+          example: 0
+    CustomerSpendReport:
+      type: object
+      description: Captured spend per customer and currency
+      properties:
+        currency:
+          type: string
+          example: INR
+        customerId:
+          type: integer
+          format: int64
+          example: 1
+        fullName:
+          type: string
+          example: Aarav Sharma
+        paymentCount:
+          type: integer
+          format: int64
+          example: 2
+        totalCaptured:
+          type: number
+          example: 4000.0
+    DailyVolumeView:
+      type: object
+      properties:
+        currency:
+          type: string
+        day:
+          type: string
+          format: date
+        paymentCount:
+          type: integer
+          format: int64
+        totalAmount:
+          type: number
+    LedgerBalanceView:
+      type: object
+      properties:
+        capturedTotal:
+          type: number
+        currency:
+          type: string
+        merchantId:
+          type: integer
+          format: int64
+        merchantName:
+          type: string
+        netBalance:
+          type: number
+        refundedTotal:
+          type: number
+    LedgerTransactionResponse:
+      type: object
+      description: Ledger transaction (immutable)
+      properties:
+        amount:
+          type: number
+          example: 1500.0
+        createdAt:
+          type: string
+          format: date-time
+        createdBy:
+          type: string
+          example: system
+        currency:
+          type: string
+          example: INR
+        description:
+          type: string
+          example: Capture
+        id:
+          type: integer
+          format: int64
+          example: 2
+        paymentId:
+          type: integer
+          format: int64
+          example: 1
+        refundId:
+          type: integer
+          format: int64
+        type:
+          type: string
+          enum:
+          - AUTHORIZATION
+          - CAPTURE
+          - VOID
+          - REFUND
+          - SETTLEMENT
+          example: CAPTURE
+    MerchantRequest:
+      type: object
+      description: "Merchant to create (merchantCode required, status omitted) or\
+        \ replace (status required, merchantCode omitted)"
+      properties:
+        categoryCode:
+          type: string
+          example: 5411
+          minLength: 1
+          pattern: "^\\d{4}$"
+        countryCode:
+          type: string
+          example: IN
+          minLength: 1
+          pattern: "^[A-Z]{2}$"
+        feeRate:
+          type: number
+          example: 0.0175
+          maximum: 0.2
+          minimum: 0.0
+        merchantCode:
+          type: string
+          example: MER-SHOP001
+        name:
+          type: string
+          example: Corner Shop
+          maxLength: 120
+          minLength: 0
+        settlementCurrency:
+          type: string
+          example: INR
+          minLength: 1
+        status:
+          type: string
+          enum:
+          - ACTIVE
+          - SUSPENDED
+          example: ACTIVE
+      required:
+      - categoryCode
+      - countryCode
+      - feeRate
+      - name
+      - settlementCurrency
+      - status
+    MerchantResponse:
+      type: object
+      description: Merchant
+      properties:
+        categoryCode:
+          type: string
+          example: 5942
+        countryCode:
+          type: string
+          example: IN
+        createdAt:
+          type: string
+          format: date-time
+        feeRate:
+          type: number
+          example: 0.02
+        id:
+          type: integer
+          format: int64
+          example: 1
+        merchantCode:
+          type: string
+          example: MER-BOOKS01
+        name:
+          type: string
+          example: Paper Trail Books
+        settlementCurrency:
+          type: string
+          example: INR
+        status:
+          type: string
+          enum:
+          - ACTIVE
+          - SUSPENDED
+          example: ACTIVE
+        updatedAt:
+          type: string
+          format: date-time
+        version:
+          type: integer
+          format: int64
+          example: 0
+    MerchantRevenueReport:
+      type: object
+      description: Revenue per merchant and currency
+      properties:
+        capturedTotal:
+          type: number
+          example: 4000.0
+        currency:
+          type: string
+          example: INR
+        merchantCode:
+          type: string
+          example: MER-BOOKS01
+        merchantId:
+          type: integer
+          format: int64
+          example: 1
+        merchantName:
+          type: string
+          example: Paper Trail Books
+        netRevenue:
+          type: number
+          example: 3500.0
+        paymentCount:
+          type: integer
+          format: int64
+          example: 2
+        refundedTotal:
+          type: number
+          example: 500.0
+    MerchantSummaryView:
+      type: object
+      properties:
+        countryCode:
+          type: string
+        id:
+          type: integer
+          format: int64
+        merchantCode:
+          type: string
+        name:
+          type: string
+        status:
+          type: string
+          enum:
+          - ACTIVE
+          - SUSPENDED
+    PageResponseCustomerResponse:
+      type: object
+      properties:
+        content:
+          type: array
+          items:
+            $ref: "#/components/schemas/CustomerResponse"
+        first:
+          type: boolean
+        last:
+          type: boolean
+        page:
+          type: integer
+          format: int32
+        size:
+          type: integer
+          format: int32
+        sort:
+          type: string
+        totalElements:
+          type: integer
+          format: int64
+        totalPages:
+          type: integer
+          format: int32
+    PageResponseLedgerTransactionResponse:
+      type: object
+      properties:
+        content:
+          type: array
+          items:
+            $ref: "#/components/schemas/LedgerTransactionResponse"
+        first:
+          type: boolean
+        last:
+          type: boolean
+        page:
+          type: integer
+          format: int32
+        size:
+          type: integer
+          format: int32
+        sort:
+          type: string
+        totalElements:
+          type: integer
+          format: int64
+        totalPages:
+          type: integer
+          format: int32
+    PageResponseMerchantSummaryView:
+      type: object
+      properties:
+        content:
+          type: array
+          items:
+            $ref: "#/components/schemas/MerchantSummaryView"
+        first:
+          type: boolean
+        last:
+          type: boolean
+        page:
+          type: integer
+          format: int32
+        size:
+          type: integer
+          format: int32
+        sort:
+          type: string
+        totalElements:
+          type: integer
+          format: int64
+        totalPages:
+          type: integer
+          format: int32
+    PageResponsePaymentResponse:
+      type: object
+      properties:
+        content:
+          type: array
+          items:
+            $ref: "#/components/schemas/PaymentResponse"
+        first:
+          type: boolean
+        last:
+          type: boolean
+        page:
+          type: integer
+          format: int32
+        size:
+          type: integer
+          format: int32
+        sort:
+          type: string
+        totalElements:
+          type: integer
+          format: int64
+        totalPages:
+          type: integer
+          format: int32
+    PaymentMethodPatchRequest:
+      type: object
+      description: Enable or disable a payment method
+      properties:
+        enabled:
+          type: boolean
+          example: false
+      required:
+      - enabled
+    PaymentMethodRequest:
+      type: object
+      description: "Tokenised payment method. Never send a card number: only a vault\
+        \ token and display details."
+      properties:
+        brand:
+          type: string
+          enum:
+          - VISA
+          - MASTERCARD
+          - AMEX
+          - RUPAY
+          - DISCOVER
+          example: VISA
+        expiryMonth:
+          type: integer
+          format: int32
+          example: 11
+          maximum: 12
+          minimum: 1
+        expiryYear:
+          type: integer
+          format: int32
+          example: 2030
+          maximum: 2100
+          minimum: 2000
+        holderName:
+          type: string
+          example: AARAV SHARMA
+          maxLength: 120
+          minLength: 0
+        last4:
+          type: string
+          example: 1881
+          minLength: 1
+          pattern: "^\\d{4}$"
+        makeDefault:
+          type: boolean
+          example: false
+        token:
+          type: string
+          description: "Opaque vault token: tok_ followed by 12-64 letters/digits"
+          example: tok_demoN3wCard0000001
+          minLength: 1
+          pattern: "^tok_[A-Za-z0-9]{12,64}$"
+        type:
+          type: string
+          enum:
+          - CARD
+          - BANK_ACCOUNT
+          - WALLET
+          example: CARD
+      required:
+      - last4
+      - token
+      - type
+    PaymentMethodResponse:
+      type: object
+      description: Masked payment method (the token is never returned)
+      properties:
+        brand:
+          type: string
+          enum:
+          - VISA
+          - MASTERCARD
+          - AMEX
+          - RUPAY
+          - DISCOVER
+          example: VISA
+        createdAt:
+          type: string
+          format: date-time
+        customerId:
+          type: integer
+          format: int64
+          example: 1
+        defaultMethod:
+          type: boolean
+        enabled:
+          type: boolean
+        expired:
+          type: boolean
+        expiryMonth:
+          type: integer
+          format: int32
+          example: 12
+        expiryYear:
+          type: integer
+          format: int32
+          example: 2029
+        holderName:
+          type: string
+          example: AARAV SHARMA
+        id:
+          type: integer
+          format: int64
+          example: 1
+        last4:
+          type: string
+          example: 4242
+        maskedNumber:
+          type: string
+          example: VISA **** 4242
+        type:
+          type: string
+          enum:
+          - CARD
+          - BANK_ACCOUNT
+          - WALLET
+          example: CARD
+        version:
+          type: integer
+          format: int64
+          example: 0
+    PaymentPatchRequest:
+      type: object
+      description: Editable payment fields
+      properties:
+        description:
+          type: string
+          example: Two paperbacks (gift wrapped)
+          maxLength: 255
+          minLength: 0
+      required:
+      - description
+    PaymentRequest:
+      type: object
+      description: Payment to create (status INITIATED)
+      properties:
+        amount:
+          type: number
+          example: 1249.5
+          minimum: 0.01
+        currency:
+          type: string
+          example: INR
+          minLength: 1
+        customerId:
+          type: integer
+          format: int64
+          example: 1
+        description:
+          type: string
+          example: Two paperbacks
+          maxLength: 255
+          minLength: 0
+        merchantId:
+          type: integer
+          format: int64
+          example: 1
+        paymentMethodId:
+          type: integer
+          format: int64
+          example: 1
+      required:
+      - amount
+      - currency
+      - customerId
+      - merchantId
+      - paymentMethodId
+    PaymentResponse:
+      type: object
+      description: Payment
+      properties:
+        amount:
+          type: number
+          example: 2500.0
+        authorizationCode:
+          type: string
+          example: A10002
+        authorizedAt:
+          type: string
+          format: date-time
+        capturedAmount:
+          type: number
+          example: 2500.0
+        capturedAt:
+          type: string
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+        currency:
+          type: string
+          example: INR
+        customerId:
+          type: integer
+          format: int64
+          example: 1
+        customerName:
+          type: string
+          example: Aarav Sharma
+        description:
+          type: string
+          example: Textbook bundle
+        failureReason:
+          type: string
+        id:
+          type: integer
+          format: int64
+          example: 2
+        merchantId:
+          type: integer
+          format: int64
+          example: 1
+        merchantName:
+          type: string
+          example: Paper Trail Books
+        paymentMethod:
+          type: string
+          example: VISA **** 4242
+        paymentMethodId:
+          type: integer
+          format: int64
+          example: 1
+        paymentRef:
+          type: string
+          example: PAY-SEED-0002
+        refundableAmount:
+          type: number
+          example: 2500.0
+        refundedAmount:
+          type: number
+          example: 0.0
+        settledAt:
+          type: string
+          format: date-time
+        status:
+          type: string
+          enum:
+          - INITIATED
+          - AUTHORIZED
+          - CAPTURED
+          - SETTLED
+          - FAILED
+          - CANCELLED
+          example: CAPTURED
+        updatedAt:
+          type: string
+          format: date-time
+        version:
+          type: integer
+          format: int64
+          example: 0
+    PaymentStatusSummary:
+      type: object
+      description: Payments grouped by status and currency
+      properties:
+        currency:
+          type: string
+          example: INR
+        paymentCount:
+          type: integer
+          format: int64
+          example: 1
+        status:
+          type: string
+          enum:
+          - INITIATED
+          - AUTHORIZED
+          - CAPTURED
+          - SETTLED
+          - FAILED
+          - CANCELLED
+          example: CAPTURED
+        totalAmount:
+          type: number
+          example: 2500.0
+    RefundRequest:
+      type: object
+      description: Refund request; omit amount for a full refund of the remaining
+        captured amount
+      properties:
+        amount:
+          type: number
+          example: 250.0
+          minimum: 0.01
+        reason:
+          type: string
+          example: Item returned
+          maxLength: 255
+          minLength: 0
+      required:
+      - reason
+    RefundResponse:
+      type: object
+      description: Refund
+      properties:
+        amount:
+          type: number
+          example: 500.0
+        createdAt:
+          type: string
+          format: date-time
+        currency:
+          type: string
+          example: INR
+        id:
+          type: integer
+          format: int64
+          example: 1
+        paymentId:
+          type: integer
+          format: int64
+          example: 1
+        reason:
+          type: string
+          example: One book arrived damaged
+        refundRef:
+          type: string
+          example: RFD-SEED-0001
+        status:
+          type: string
+          enum:
+          - PENDING
+          - COMPLETED
+          - FAILED
+          example: COMPLETED
+    RefundSummaryReport:
+      type: object
+      description: Completed refunds per merchant and currency
+      properties:
+        currency:
+          type: string
+          example: INR
+        merchantId:
+          type: integer
+          format: int64
+          example: 1
+        merchantName:
+          type: string
+          example: Paper Trail Books
+        refundCount:
+          type: integer
+          format: int64
+          example: 1
+        refundTotal:
+          type: number
+          example: 500.0

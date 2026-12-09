@@ -1,0 +1,27 @@
+#
+# Copyright 2026 Debajyoti Nath
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+
+# PostgreSQL profile:  mvn spring-boot:run -Dspring-boot.run.profiles=postgres
+# Required environment variable: DB_PASSWORD. Optional: DB_URL, DB_USERNAME.
+# Tables go into their own schema (payment_mgmt) so they never clash with other apps in the same database.
+spring:
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/testdb?currentSchema=payment_mgmt}
+    username: ${DB_USERNAME:testuser}
+    password: ${DB_PASSWORD}
+  flyway:
+    schemas: payment_mgmt
+    default-schema: payment_mgmt

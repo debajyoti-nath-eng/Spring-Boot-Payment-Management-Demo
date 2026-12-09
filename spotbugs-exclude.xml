@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Copyright 2026 Debajyoti Nath. Licensed under the Apache License, Version 2.0.
+
+  SpotBugs / FindSecBugs exclusions. Each entry explains why the finding does not apply to this code.
+-->
+<FindBugsFilter>
+    <!--
+      EI_EXPOSE_REP / EI_EXPOSE_REP2: JPA entities return and accept managed associations (Customer.paymentMethods,
+      Payment.customer, ...) and Spring beans hold injected collaborators. Copying them would break Hibernate dirty
+      checking and lazy loading; DTO records are what leaves the API, never the entities.
+    -->
+    <Match>
+        <Bug pattern="EI_EXPOSE_REP,EI_EXPOSE_REP2"/>
+    </Match>
+    <!--
+      HRS_REQUEST_PARAMETER_TO_HTTP_HEADER (HTTP response splitting): the echoed X-Correlation-Id is reused only after
+      it matched ^[A-Za-z0-9-]{1,64}$, so it can never contain CR/LF; otherwise a fresh UUID is used.
+    -->
+    <Match>
+        <Class name="com.example.payment.config.CorrelationIdFilter"/>
+        <Bug pattern="HRS_REQUEST_PARAMETER_TO_HTTP_HEADER"/>
+    </Match>
+    <!--
+      CRLF_INJECTION_LOGS on numeric ids: these log statements write only Long ids (path variables already converted
+      to Long by Spring), which cannot contain CR/LF. FindSecBugs still marks them tainted because the value came from
+      the request. Logging of strings goes through LogSanitizer, and personal data (e-mails) is not logged at all.
+    -->
+    <Match>
+        <Class name="com.example.payment.service.CustomerService"/>
+        <Method name="ensureEmailFree"/>
+        <Bug pattern="CRLF_INJECTION_LOGS"/>
+    </Match>
+    <Match>
+        <Class name="com.example.payment.service.PaymentMethodService"/>
+        <Method name="add"/>
+        <Bug pattern="CRLF_INJECTION_LOGS"/>
+    </Match>
+</FindBugsFilter>

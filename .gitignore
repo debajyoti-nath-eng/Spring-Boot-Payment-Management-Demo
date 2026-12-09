@@ -1,0 +1,13 @@
+target/
+.idea/
+*.iml
+.vscode/
+.classpath
+.project
+.settings/
+*.log
+# Generated SAST/DAST reports (security/run-security-scans.ps1)
+security-reports/
+.env
+# Stray file from "2>NUL" / podman machine ssh in Git Bash (Windows reserved name)
+/NUL

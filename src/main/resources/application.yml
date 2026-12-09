@@ -1,0 +1,113 @@
+#
+# Copyright 2026 Debajyoti Nath
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+
+# ---------------------------------------------------------------------------------------------
+# Default configuration: in-memory H2, so `mvn spring-boot:run` works with no database installed.
+# Other profile: application-postgres.yml.
+# No secret lives in this file: database passwords come from environment variables only.
+# ---------------------------------------------------------------------------------------------
+spring:
+  application:
+    name: spring-boot-payment-management
+
+  datasource:
+    url: jdbc:h2:mem:paymentdb;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE
+    username: sa
+    password: ${DB_PASSWORD:}
+
+  h2:
+    console:
+      enabled: false        # never expose the H2 web console by default
+
+  jpa:
+    open-in-view: false     # no lazy loading from controllers; services return DTOs
+    hibernate:
+      ddl-auto: validate    # Flyway owns the schema; Hibernate only checks the mapping matches it
+    properties:
+      hibernate:
+        jdbc.time_zone: UTC
+        jdbc.batch_size: 50
+        order_inserts: true
+        order_updates: true
+        # Default timeout (ms) for pessimistic locks: fail fast instead of waiting forever.
+        "[jakarta.persistence.lock.timeout]": 3000
+        format_sql: false
+
+  flyway:
+    # {vendor} is resolved by Spring Boot to h2 / postgresql, so each database gets its own DDL;
+    # "common" holds portable seed data.
+    locations: classpath:db/migration/{vendor},classpath:db/migration/common
+
+  data:
+    web:
+      pageable:
+        default-page-size: 20
+        max-page-size: 100   # protects the API from ?size=1000000
+
+  mvc:
+    problemdetails:
+      enabled: true          # RFC 9457 bodies for Spring MVC's own exceptions
+
+  jackson:
+    default-property-inclusion: non_null
+    serialization:
+      write-dates-as-timestamps: false
+
+server:
+  # 8080 is often taken (e.g. by Jenkins); override with SERVER_PORT.
+  port: ${SERVER_PORT:8090}
+  error:
+    include-stacktrace: never   # never leak stack traces to clients
+    include-message: never
+    include-binding-errors: never
+    include-exception: false
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+    operations-sorter: method
+    tags-sorter: alpha
+    display-request-duration: true
+  default-produces-media-type: application/json
+  writer-with-order-by-keys: true   # stable, diff-friendly docs/openapi.yaml
+
+payment:
+  # Simulated card-network rules used by SimulatedPaymentGateway (no real network is ever called).
+  gateway:
+    max-amount: 50000.00        # authorizations above this amount are declined
+  settlement:
+    delay-hours: 24             # POST /api/v1/payments/settlements settles captures older than this
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: never
+  info:
+    build:
+      enabled: true
+
+logging:
+  pattern:
+    # %X{correlationId} is filled by CorrelationIdFilter, so every log line of one request shares an id.
+    console: "%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX} %5p [%X{correlationId:-}] %-40.40logger{39} : %m%n"
+  level:
+    com.example.payment: INFO

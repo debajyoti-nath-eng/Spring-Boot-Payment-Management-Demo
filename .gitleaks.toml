@@ -1,0 +1,12 @@
+# Gitleaks configuration (secret scanning): gitleaks git . / gitleaks dir . pick this file up automatically.
+# Extends the built-in rule set; the allowlist only covers fake, clearly non-secret demo values.
+title = "spring-boot-payment-management gitleaks config"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Demo payment-method tokens (tok_...) are random-looking but are not credentials"
+regexTarget = "match"
+regexes = ['''tok_demo[A-Za-z0-9]{4,}''']
+paths = ['''security-reports/''', '''target/''']

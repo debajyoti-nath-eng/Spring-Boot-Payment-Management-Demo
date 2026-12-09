@@ -1,0 +1,433 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+    Spring Boot Payment Management Demo
+    A proof-of-concept Payment Management REST API that shows every kind of Spring REST endpoint and every
+    kind of Spring Data JPA / JPQL query, documented with springdoc-openapi (Swagger UI).
+    Licensed under the Apache License, Version 2.0 (see LICENSE).
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-parent</artifactId>
+        <version>3.5.16</version>
+        <relativePath/>
+    </parent>
+
+    <groupId>com.example</groupId>
+    <artifactId>spring-boot-payment-management</artifactId>
+    <version>1.0.0-SNAPSHOT</version>
+    <packaging>jar</packaging>
+    <name>Spring Boot Payment Management Demo</name>
+    <description>
+        Payment Management System POC: Spring Web MVC REST endpoints (GET/POST/PUT/PATCH/DELETE/HEAD/OPTIONS),
+        Spring Data JPA with JPQL @Query (joins, fetch joins, aggregates, subqueries, projections, bulk
+        @Modifying, @NamedQuery, locking), Flyway, Bean Validation and springdoc-openapi / Swagger UI.
+    </description>
+    <url>https://github.com/debajyoti-nath-eng/Spring-Boot-Payment-Management-Demo</url>
+    <inceptionYear>2026</inceptionYear>
+
+    <licenses>
+        <license>
+            <name>Apache License, Version 2.0</name>
+            <url>https://www.apache.org/licenses/LICENSE-2.0.txt</url>
+            <distribution>repo</distribution>
+        </license>
+    </licenses>
+
+    <developers>
+        <developer>
+            <id>debajyoti-nath-eng</id>
+            <name>Debajyoti Nath</name>
+            <url>https://github.com/debajyoti-nath-eng</url>
+            <roles>
+                <role>developer</role>
+            </roles>
+        </developer>
+    </developers>
+
+    <scm>
+        <connection>scm:git:https://github.com/debajyoti-nath-eng/Spring-Boot-Payment-Management-Demo.git</connection>
+        <developerConnection>scm:git:https://github.com/debajyoti-nath-eng/Spring-Boot-Payment-Management-Demo.git</developerConnection>
+        <url>https://github.com/debajyoti-nath-eng/Spring-Boot-Payment-Management-Demo</url>
+        <tag>HEAD</tag>
+    </scm>
+
+    <properties>
+        <!-- Compiled for Java 17 (runs on 17 and 21). -->
+        <java.version>17</java.version>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
+
+        <springdoc.version>2.8.13</springdoc.version>
+        <jacoco.version>0.8.16</jacoco.version>
+        <license-plugin.version>2.4.0</license-plugin.version>
+        <mycila-license-plugin.version>5.1.2</mycila-license-plugin.version>
+        <!-- Minimum line coverage enforced by `mvn verify` (JaCoCo check). -->
+        <jacoco.minimum.line.coverage>0.80</jacoco.minimum.line.coverage>
+
+        <!--
+            Security patch overrides: newer patch releases than Spring Boot 3.5.16 manages, fixing known CVEs.
+            Remove each one once Spring Boot manages that version or later.
+        -->
+        <tomcat.version>10.1.61</tomcat.version>
+        <jackson-bom.version>2.21.7</jackson-bom.version>
+        <postgresql.version>42.7.12</postgresql.version>
+        <log4j2.version>2.25.5</log4j2.version>
+    </properties>
+
+    <dependencies>
+        <!-- Spring Web MVC + embedded Tomcat: @RestController, ResponseEntity, ProblemDetail ... -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-web</artifactId>
+        </dependency>
+        <!-- Spring Data JPA + Hibernate ORM 6: entities, repositories, JPQL @Query, auditing, locking ... -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-data-jpa</artifactId>
+        </dependency>
+        <!-- Jakarta Bean Validation (Hibernate Validator): @Valid, @NotBlank, groups, custom constraints ... -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-validation</artifactId>
+        </dependency>
+        <!-- /actuator/health and /actuator/info -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-actuator</artifactId>
+        </dependency>
+        <!-- Versioned database schema (db/migration/{vendor}) -->
+        <dependency>
+            <groupId>org.flywaydb</groupId>
+            <artifactId>flyway-core</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.flywaydb</groupId>
+            <artifactId>flyway-database-postgresql</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+        <!-- OpenAPI 3 document (/v3/api-docs, /v3/api-docs.yaml) and Swagger UI (/swagger-ui.html) -->
+        <dependency>
+            <groupId>org.springdoc</groupId>
+            <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
+            <version>${springdoc.version}</version>
+        </dependency>
+
+        <!-- Databases: H2 (default, in-memory) and PostgreSQL (Spring profile "postgres"). -->
+        <dependency>
+            <groupId>com.h2database</groupId>
+            <artifactId>h2</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.postgresql</groupId>
+            <artifactId>postgresql</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+
+        <!-- JUnit 5, Mockito, AssertJ, Spring Test (MockMvc, @WebMvcTest, @DataJpaTest, @MockitoBean) -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <!-- Executable fat jar (`java -jar`), `mvn spring-boot:run`, build-info for /actuator/info. -->
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <goals><goal>build-info</goal></goals>
+                    </execution>
+                </executions>
+            </plugin>
+
+            <!-- Java compiler: version managed by the Spring Boot parent; -parameters keeps parameter names. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <configuration>
+                    <release>${java.version}</release>
+                    <parameters>true</parameters>
+                    <compilerArgs>
+                        <arg>-Xlint:unchecked</arg>
+                    </compilerArgs>
+                </configuration>
+            </plugin>
+
+            <!-- Unit and slice tests: *Test.java (phase `test`). -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <excludes>
+                        <exclude>**/*IT.java</exclude>
+                    </excludes>
+                </configuration>
+            </plugin>
+
+            <!-- Integration tests: *IT.java (phases `integration-test` + `verify`). -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-failsafe-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <goals>
+                            <goal>integration-test</goal>
+                            <goal>verify</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+
+            <!--
+                JaCoCo code coverage over unit AND integration tests.
+                  prepare-agent / prepare-agent-integration : instrument surefire and failsafe runs
+                  merge + report : target/site/jacoco/index.html (+ jacoco.xml for SonarQube)
+                  check          : fails `mvn verify` when line coverage drops below ${jacoco.minimum.line.coverage}
+            -->
+            <plugin>
+                <groupId>org.jacoco</groupId>
+                <artifactId>jacoco-maven-plugin</artifactId>
+                <version>${jacoco.version}</version>
+                <configuration>
+                    <excludes>
+                        <!-- The main() bootstrap class has no logic worth measuring. -->
+                        <exclude>com/example/payment/PaymentManagementApplication.class</exclude>
+                    </excludes>
+                </configuration>
+                <executions>
+                    <execution>
+                        <id>prepare-agent</id>
+                        <goals><goal>prepare-agent</goal></goals>
+                    </execution>
+                    <execution>
+                        <id>prepare-agent-integration</id>
+                        <goals><goal>prepare-agent-integration</goal></goals>
+                    </execution>
+                    <execution>
+                        <id>merge-results</id>
+                        <phase>post-integration-test</phase>
+                        <goals><goal>merge</goal></goals>
+                        <configuration>
+                            <fileSets>
+                                <fileSet>
+                                    <directory>${project.build.directory}</directory>
+                                    <includes>
+                                        <include>jacoco.exec</include>
+                                        <include>jacoco-it.exec</include>
+                                    </includes>
+                                </fileSet>
+                            </fileSets>
+                            <destFile>${project.build.directory}/jacoco-merged.exec</destFile>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>report</id>
+                        <phase>verify</phase>
+                        <goals><goal>report</goal></goals>
+                        <configuration>
+                            <dataFile>${project.build.directory}/jacoco-merged.exec</dataFile>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>check</id>
+                        <phase>verify</phase>
+                        <goals><goal>check</goal></goals>
+                        <configuration>
+                            <dataFile>${project.build.directory}/jacoco-merged.exec</dataFile>
+                            <rules>
+                                <rule>
+                                    <element>BUNDLE</element>
+                                    <limits>
+                                        <limit>
+                                            <counter>LINE</counter>
+                                            <value>COVEREDRATIO</value>
+                                            <minimum>${jacoco.minimum.line.coverage}</minimum>
+                                        </limit>
+                                    </limits>
+                                </rule>
+                            </rules>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+
+            <!--
+                JavaDoc: `mvn javadoc:javadoc` writes target/reports/apidocs/index.html.
+                doclint "all" checks HTML, references, syntax and missing comments.
+            -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-javadoc-plugin</artifactId>
+                <configuration>
+                    <doclint>all</doclint>
+                    <show>protected</show>
+                    <bottom>Copyright &#169; {inceptionYear}&#x2013;{currentYear} Debajyoti Nath. Licensed under the Apache License, Version 2.0.</bottom>
+                </configuration>
+            </plugin>
+
+            <!--
+                Copyright header check (com.mycila license-maven-plugin): `mvn verify` fails if any source file is
+                missing the Apache-2.0 header in src/license/header.txt. Add missing headers with
+                    mvn com.mycila:license-maven-plugin:format
+                (the full coordinates are needed because the codehaus plugin below also uses the "license" prefix).
+            -->
+            <plugin>
+                <groupId>com.mycila</groupId>
+                <artifactId>license-maven-plugin</artifactId>
+                <version>${mycila-license-plugin.version}</version>
+                <configuration>
+                    <licenseSets>
+                        <licenseSet>
+                            <header>src/license/header.txt</header>
+                            <includes>
+                                <include>src/**/*.java</include>
+                                <include>src/main/resources/**/*.sql</include>
+                                <include>src/main/resources/**/*.yml</include>
+                                <include>src/test/resources/**/*.yml</include>
+                                <include>security/**/*.ps1</include>
+                            </includes>
+                        </licenseSet>
+                    </licenseSets>
+                    <mapping>
+                        <ps1>SCRIPT_STYLE</ps1>
+                    </mapping>
+                    <strictCheck>true</strictCheck>
+                </configuration>
+                <executions>
+                    <execution>
+                        <id>check-copyright-headers</id>
+                        <phase>validate</phase>
+                        <goals><goal>check</goal></goals>
+                    </execution>
+                </executions>
+            </plugin>
+
+            <!--
+                FOSS compliance: third-party license report.
+                `mvn verify` writes target/generated-sources/license/THIRD-PARTY.txt listing every runtime
+                dependency with its license. Refresh THIRD-PARTY-NOTICES.txt when dependencies change:
+                    mvn org.codehaus.mojo:license-maven-plugin:add-third-party -Dlicense.outputDirectory=. -Dlicense.thirdPartyFilename=THIRD-PARTY-NOTICES.txt
+            -->
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>license-maven-plugin</artifactId>
+                <version>${license-plugin.version}</version>
+                <configuration>
+                    <excludedScopes>test,provided,system</excludedScopes>
+                    <sortArtifactByName>true</sortArtifactByName>
+                </configuration>
+                <executions>
+                    <execution>
+                        <id>third-party-report</id>
+                        <phase>verify</phase>
+                        <goals><goal>add-third-party</goal></goals>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+
+    <profiles>
+        <!--
+            SAST / SCA, kept out of the normal build because it is slow:
+                mvn -Psecurity verify                       SpotBugs + FindSecBugs (target/spotbugs*.{html,xml,sarif})
+                                                            + PMD (target/pmd.xml, target/site/pmd.html)
+                mvn -Psecurity dependency-check:check       OWASP Dependency-Check (HTML + JSON; downloads the NVD feed)
+                mvn -Psecurity sonar:sonar                  needs SonarQube on localhost:9000 and SONAR_TOKEN
+            security/run-security-scans.ps1 runs all of them plus Gitleaks and the OWASP ZAP DAST scan.
+        -->
+        <profile>
+            <id>security</id>
+            <properties>
+                <sonar.host.url>http://localhost:9000</sonar.host.url>
+                <sonar.projectKey>spring-boot-payment-management</sonar.projectKey>
+                <sonar.projectName>spring-boot-payment-management</sonar.projectName>
+                <sonar.coverage.jacoco.xmlReportPaths>${project.build.directory}/site/jacoco/jacoco.xml</sonar.coverage.jacoco.xmlReportPaths>
+                <sonar.java.spotbugs.reportPaths>${project.build.directory}/spotbugsXml.xml</sonar.java.spotbugs.reportPaths>
+                <sonar.java.pmd.reportPaths>${project.build.directory}/pmd.xml</sonar.java.pmd.reportPaths>
+            </properties>
+            <build>
+                <plugins>
+                    <!-- SpotBugs + FindSecBugs: bytecode SAST. HTML, XML and SARIF reports in target/. -->
+                    <plugin>
+                        <groupId>com.github.spotbugs</groupId>
+                        <artifactId>spotbugs-maven-plugin</artifactId>
+                        <version>4.10.5.0</version>
+                        <configuration>
+                            <effort>Max</effort>
+                            <threshold>Medium</threshold>
+                            <xmlOutput>true</xmlOutput>
+                            <htmlOutput>true</htmlOutput>
+                            <sarifOutput>true</sarifOutput>
+                            <excludeFilterFile>spotbugs-exclude.xml</excludeFilterFile>
+                            <plugins>
+                                <plugin>
+                                    <groupId>com.h3xstream.findsecbugs</groupId>
+                                    <artifactId>findsecbugs-plugin</artifactId>
+                                    <version>1.14.0</version>
+                                </plugin>
+                            </plugins>
+                        </configuration>
+                        <executions>
+                            <execution>
+                                <phase>verify</phase>
+                                <goals><goal>check</goal></goals>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <!-- PMD: source-level SAST (quickstart rules). Reports only; does not fail the build. -->
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-pmd-plugin</artifactId>
+                        <version>3.28.0</version>
+                        <configuration>
+                            <targetJdk>${java.version}</targetJdk>
+                            <format>xml</format>
+                            <linkXRef>false</linkXRef>
+                            <failOnViolation>false</failOnViolation>
+                            <printFailingErrors>true</printFailingErrors>
+                            <rulesets>
+                                <ruleset>/rulesets/java/quickstart.xml</ruleset>
+                            </rulesets>
+                        </configuration>
+                        <executions>
+                            <execution>
+                                <phase>verify</phase>
+                                <goals><goal>pmd</goal><goal>check</goal></goals>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <!-- OWASP Dependency-Check: SCA (known CVEs in dependencies). HTML + JSON in target/. -->
+                    <plugin>
+                        <groupId>org.owasp</groupId>
+                        <artifactId>dependency-check-maven</artifactId>
+                        <version>12.2.2</version>
+                        <configuration>
+                            <formats>
+                                <format>HTML</format>
+                                <format>JSON</format>
+                            </formats>
+                            <!-- Report every CVE but never fail the build on its own (11 > max CVSS 10). -->
+                            <failBuildOnCVSS>11</failBuildOnCVSS>
+                        </configuration>
+                    </plugin>
+                    <!-- SonarQube scanner: `mvn -Psecurity sonar:sonar` (reads the properties above). -->
+                    <plugin>
+                        <groupId>org.sonarsource.scanner.maven</groupId>
+                        <artifactId>sonar-maven-plugin</artifactId>
+                        <version>5.8.0.7211</version>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
+</project>
