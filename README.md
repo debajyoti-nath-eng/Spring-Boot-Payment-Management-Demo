@@ -348,9 +348,12 @@ mvn verify
 | Web slice (`@WebMvcTest` + `@MockitoBean`) | `PaymentControllerTest`, `CustomerAndMerchantControllerTest` |
 | JPA slice (`@DataJpaTest`, real JPQL on H2) | `PaymentRepositoryTest`, `OtherRepositoriesTest` |
 | Integration (`@SpringBootTest(RANDOM_PORT)`, Failsafe) | `PaymentApiIT`: full lifecycle over HTTP, decline persisted, customer flows, reports, Swagger UI, and a check that `docs/openapi.yaml` is up to date |
+| BDD API integration (Cucumber + RestAssured, Failsafe) | `PaymentApiCucumberIT`: idempotency, payment lifecycle, validation problems, and payment status reporting |
 
 JaCoCo fails the build below **80 %** line coverage (currently about 94 % line / 84 % branch). The HTML report is in
 `target/site/jacoco/index.html`.
+The Cucumber HTML and JSON reports are generated at `target/cucumber.html` and `target/cucumber.json`.
+Run only the Cucumber integration suite with `mvn "-Dit.test=PaymentApiCucumberIT" verify`.
 
 If you change an endpoint, refresh the committed spec while the app runs:
 
