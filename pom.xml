@@ -76,7 +76,7 @@
         -->
         <tomcat.version>10.1.61</tomcat.version>
         <jackson-bom.version>2.21.7</jackson-bom.version>
-        <postgresql.version>42.7.12</postgresql.version>
+        <postgresql.version>42.7.15</postgresql.version>
         <log4j2.version>2.25.5</log4j2.version>
     </properties>
 
