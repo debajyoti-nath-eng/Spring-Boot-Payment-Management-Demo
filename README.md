@@ -26,15 +26,16 @@ and the code shows in one place most of what a real payment API needs:
 1. [Domain model](#domain-model)
 2. [Architecture](#architecture)
 3. [Feature-to-file map](#feature-to-file-map)
-4. [Endpoints](#endpoints)
-5. [Quick start](#quick-start)
-6. [curl examples](#curl-examples)
-7. [Errors](#errors)
-8. [Database](#database)
-9. [Tests and coverage](#tests-and-coverage)
-10. [Security scans (SAST / SCA / DAST)](#security-scans-sast--sca--dast)
-11. [Build, versions and plugins](#build-versions-and-plugins)
-12. [License](#license)
+4. [Documentation](#documentation)
+5. [Endpoints](#endpoints)
+6. [Quick start](#quick-start)
+7. [curl examples](#curl-examples)
+8. [Errors](#errors)
+9. [Database](#database)
+10. [Tests and coverage](#tests-and-coverage)
+11. [Security scans (SAST / SCA / DAST)](#security-scans-sast--sca--dast)
+12. [Build, versions and plugins](#build-versions-and-plugins)
+13. [License](#license)
 
 ---
 
@@ -135,6 +136,15 @@ src/main/java/com/example/payment
 | OpenAPI bean (info, contact, license, servers, tags) | `config/OpenApiConfig` |
 | Security headers | `config/SecurityHeadersFilter` (`Cache-Control: no-store`, CSP, `X-Content-Type-Options`, ...) |
 | PAN masking in logs | `util/LogSanitizer` |
+
+## Documentation
+
+| Document | Purpose |
+|---|---|
+| [Architecture](docs/ARCHITECTURE.md) | Runtime components, package boundaries, database strategy, request flow and operational concerns |
+| [Business](docs/BUSINESS.md) | Domain rules, payment lifecycle, ledger, refund, idempotency and reporting behavior |
+| [OpenAPI](docs/openapi.yaml) | Committed REST API contract |
+| [Database migrations](src/main/resources/db/migration/README.md) | Flyway layout, schemas, seed data and vendor differences |
 
 ## Endpoints
 
@@ -330,7 +340,10 @@ All errors are `application/problem+json` (RFC 9457):
 - **PostgreSQL (optional)**: profile `postgres`, `localhost:5432`, database `testdb`, user `testuser`, schema `payment_mgmt` (created by Flyway). The password is read only from the `DB_PASSWORD` environment variable and is never stored in the project:
 
   ```powershell
-  $env:DB_PASSWORD = "<your password>"
+  $env:DB_PASSWORD = "<testuser app password>"
+  # Optional: DB_URL and DB_USERNAME use these defaults
+  # $env:DB_URL = "jdbc:postgresql://localhost:5432/testdb?currentSchema=payment_mgmt"
+  # $env:DB_USERNAME = "testuser"
   mvn spring-boot:run "-Dspring-boot.run.profiles=postgres"
   ```
 
@@ -385,7 +398,7 @@ See [security/README.md](security/README.md) for prerequisites, options, the lat
 | | Version |
 |---|---|
 | Java (release) | 17 |
-| Spring Boot | 3.5.16 (Tomcat, Jackson, PostgreSQL driver and Log4j API pinned to patched versions) |
+| Spring Boot | 3.5.16 (Tomcat, Jackson, PostgreSQL 42.7.15 and Log4j API pinned to patched versions) |
 | springdoc-openapi | 2.8.13 |
 | Flyway | managed by Spring Boot |
 | JaCoCo | 0.8.16 |
